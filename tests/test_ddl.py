@@ -55,6 +55,27 @@ def ddl_tables(sql: str) -> dict[str, dict]:
     return tables
 
 
+def catalog_views(prompt: str) -> dict[str, list[str]]:
+    """Map 'dataset.view' to its columns, for views whose columns the prompt lists."""
+    views: dict[str, list[str]] = {}
+    m = re.search(r"^Views \(pre-built\):\n(.*?)^DOMAIN NOTES", prompt, re.S | re.M)
+    for v in re.finditer(r"^  (\w+\.\w+)\s+—.*\n((?:      .*\n)+)", m[1] if m else "", re.M):
+        views[v[1]] = re.findall(r"\w+", v[2])
+    return views
+
+
+def ddl_views(sql: str) -> dict[str, list[str]]:
+    """Map 'dataset.view' to its output column names."""
+    sql = re.sub(r"--.*", "", sql)
+    views = {}
+    for m in re.finditer(r"CREATE OR REPLACE VIEW `([\w.]+)` AS\s+SELECT\n(.*?)\nFROM ", sql, re.S):
+        body, n = m[2], 1
+        while n:  # drop (...) and [...] so only top-level commas are left
+            body, n = re.subn(r"\([^()]*\)|\[[^\[\]]*\]", "", body)
+        views[m[1]] = [re.findall(r"\w+", item)[-1] for item in body.split(",")]
+    return views
+
+
 CATALOG = {t: c for s in SOURCE_CATALOG.values() for t, c in catalog_tables(s.domain_prompt).items()}
 DDL = {
     path.stem: ddl_tables(path.read_text(encoding="utf-8"))
@@ -64,6 +85,14 @@ DDL_TABLES = {t: spec for tables in DDL.values() for t, spec in tables.items()}
 
 
 class DdlTests(unittest.TestCase):
+    def test_views_have_the_catalog_columns(self):
+        catalog = {v: c for s in SOURCE_CATALOG.values() for v, c in catalog_views(s.domain_prompt).items()}
+        ddl = {}
+        for path in (ROOT / "ddl").glob("*.sql"):
+            ddl.update(ddl_views(path.read_text(encoding="utf-8")))
+        self.assertEqual(set(catalog), {"meshnarc.recent_nodes", "meshnarc.messages", "meshnarc.positions"})
+        self.assertEqual(ddl, catalog)
+
     def test_same_tables(self):
         self.assertEqual(set(DDL_TABLES), set(CATALOG))
 
