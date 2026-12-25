@@ -1,5 +1,6 @@
 google-adk>=1.0.0
 google-cloud-bigquery>=3.25.0
+google-cloud-dataplex>=1.7,<3
 google-auth>=2.0.0
 python-dotenv>=1.0.0
 colorama>=0.4.6
